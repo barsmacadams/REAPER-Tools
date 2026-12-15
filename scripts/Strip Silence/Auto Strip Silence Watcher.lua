@@ -170,16 +170,14 @@ local function loop()
         if #new_items > 0 and not undo_block_active then
             undo_block_active = true
             reaper.Undo_BeginBlock()
-            reaper.SelectAllMediaItems(0, false)
-            for _, it in ipairs(new_items) do
-                if reaper.ValidatePtr2(0, it, "MediaItem*") then
-                    reaper.SetMediaItemSelected(it, true)
+            local chunk, load_err = loadfile(strip_script)
+            if chunk then
+                local ok, err = pcall(chunk, new_items)
+                if not ok then
+                    reaper.ShowConsoleMsg("Auto Strip Silence error: " .. tostring(err) .. "\n")
                 end
-            end
-            reaper.SetExtState(ext_section, "StripSilence_HeadlessOnce", "1", false)
-            local ok, err = pcall(dofile, strip_script)
-            if not ok then
-                reaper.ShowConsoleMsg("Auto Strip Silence error: " .. tostring(err) .. "\n")
+            else
+                reaper.ShowConsoleMsg("Auto Strip Silence error: " .. tostring(load_err) .. "\n")
             end
             reaper.Undo_EndBlock("Strip Silence Auto-apply", -1)
             undo_block_active = false

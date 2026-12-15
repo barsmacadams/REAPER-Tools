@@ -2,11 +2,9 @@
 
 -- Переключатель GUI
 local show_gui = 1 -- 1 = показывать GUI, 0 = сразу применять без GUI
-local headless_once = reaper.GetExtState("ChatGPT", "StripSilence_HeadlessOnce") == "1"
-local is_headless_run = headless_once
-if headless_once then
-    reaper.SetExtState("ChatGPT", "StripSilence_HeadlessOnce", "0", false)
-end
+-- Auto Strip passes its target items directly, without using project selection.
+local headless_items = ...
+local headless_once = type(headless_items) == "table"
 
 -- Встроенная библиотека функций
 local Arc = {};
@@ -379,11 +377,28 @@ local function get_block_peaks_10ms(item, take)
 end
 
 -- Функция удаления тишины
-local function strip_silence()
+local function strip_silence(items_to_process)
     reaper.PreventUIRefresh(1)
     reaper.Undo_BeginBlock()
 
-    local CountSelItem = reaper.CountSelectedMediaItems(0)
+    local target_items = {}
+    if items_to_process then
+        for _, item in ipairs(items_to_process) do
+            if item and reaper.ValidatePtr2(0, item, "MediaItem*") then
+                table.insert(target_items, item)
+            end
+        end
+    else
+        local selected_count = reaper.CountSelectedMediaItems(0)
+        for i = 0, selected_count - 1 do
+            local item = reaper.GetSelectedMediaItem(0, i)
+            if item and reaper.ValidatePtr2(0, item, "MediaItem*") then
+                table.insert(target_items, item)
+            end
+        end
+    end
+
+    local CountSelItem = #target_items
     if CountSelItem == 0 then
         reaper.Undo_EndBlock("Strip Silence - No items selected", -1)
         reaper.PreventUIRefresh(-1)
@@ -399,20 +414,27 @@ local function strip_silence()
     local created_items = {} -- Собираем созданные айтемы
     local original_fades = {} -- Сохраняем оригинальные фейды и позиции
 
-    -- Сначала удаляем существующие короткие айтемы
-    local short_deleted = delete_short_items(settings.min_length)
+    -- Сначала удаляем существующие короткие айтемы только из целевого списка
+    delete_short_items(settings.min_length, target_items)
 
-    -- Обновляем количество выбранных айтемов после удаления
-    CountSelItem = reaper.CountSelectedMediaItems(0)
+    -- Удалённые короткие айтемы больше не должны попадать в дальнейшую обработку
+    local valid_target_items = {}
+    for _, item in ipairs(target_items) do
+        if item and reaper.ValidatePtr2(0, item, "MediaItem*") then
+            table.insert(valid_target_items, item)
+        end
+    end
+    target_items = valid_target_items
+    CountSelItem = #target_items
     if CountSelItem == 0 then
         reaper.Undo_EndBlock("Strip Silence - Removed short items", -1)
         reaper.PreventUIRefresh(-1)
         return
     end
 
-    -- Сохраняем оригинальные фейды и позиции всех выбранных айтемов
-    for i = 0, CountSelItem - 1 do
-        local item = reaper.GetSelectedMediaItem(0, i)
+    -- Сохраняем оригинальные фейды и позиции всех целевых айтемов
+    for i = 1, CountSelItem do
+        local item = target_items[i]
         if item and reaper.ValidatePtr2(0, item, "MediaItem*") then
             original_fades[item] = {
                 fadein = reaper.GetMediaItemInfo_Value(item, "D_FADEINLEN"),
@@ -423,8 +445,8 @@ local function strip_silence()
         end
     end
 
-    for i = CountSelItem - 1, 0, -1 do
-        local Selitem = reaper.GetSelectedMediaItem(0, i)
+    for i = CountSelItem, 1, -1 do
+        local Selitem = target_items[i]
         if not Selitem or not reaper.ValidatePtr2(0, Selitem, "MediaItem*") then goto continue end
 
         -- Проверяем, не замьючен ли айтем или его активный тейк
@@ -712,12 +734,11 @@ local function main_loop()
     end
 end
 
-local function remove_pure_silent_items(peak_thresh_db, rms_thresh_db)
+local function remove_pure_silent_items(peak_thresh_db, rms_thresh_db, items_to_process)
     local peak_lim = 10 ^ (peak_thresh_db / 20)
     local rms_lim = 10 ^ (rms_thresh_db / 20)
-    local cnt = reaper.CountSelectedMediaItems(0)
-    for idx = cnt - 1, 0, -1 do
-        local item = reaper.GetSelectedMediaItem(0, idx)
+    for idx = #items_to_process, 1, -1 do
+        local item = items_to_process[idx]
         if item and reaper.ValidatePtr2(0, item, "MediaItem*") then
             local take = reaper.GetActiveTake(item)
             if take and not reaper.TakeIsMIDI(take) then
@@ -767,11 +788,20 @@ end
 
 -- Старт
 if headless_once then
-    -- Бережный пресет для авто-применения из Region Tracker (не меняет настройки ручного GUI)
+    -- Бережный пресет для авто-применения из Auto Strip (не меняет настройки ручного GUI)
+    -- Обрабатываем только переданный список, не читая и не меняя selection проекта.
     -- 1) Сначала удаляем целиком тихие/фоновые айтемы (пик < -50 dB или RMS < -56 dB)
     reaper.Undo_BeginBlock()
-    remove_pure_silent_items(-50.0, -56.0)
-    if reaper.CountSelectedMediaItems(0) > 0 then
+    remove_pure_silent_items(-50.0, -56.0, headless_items)
+
+    local remaining_items = {}
+    for _, item in ipairs(headless_items) do
+        if item and reaper.ValidatePtr2(0, item, "MediaItem*") then
+            table.insert(remaining_items, item)
+        end
+    end
+
+    if #remaining_items > 0 then
         -- 2) Для айтемов с речью: шаг анализа = 10 мс (left_gap=15 -> 150 мс, right_gap=45 -> 450 мс)
         settings.threshold = -62.0
         settings.left_gap = 15
@@ -779,7 +809,7 @@ if headless_once then
         settings.fade_in = 25
         settings.fade_out = 250
         settings.min_length = 0.020
-        strip_silence()
+        strip_silence(remaining_items)
     end
     reaper.Undo_EndBlock("Strip Silence Auto-apply", -1)
     reaper.UpdateArrange()

@@ -206,6 +206,14 @@ Removes silence from selected audio items using a ReaImGui interface (requires R
 }]]></description>
         <link rel="website">https://github.com/barsmacadams/REAPER-Tools/blob/main/scripts/Strip%20Silence/README.md</link>
       </metadata>
+      <version name="1.4.3" author="barsmacadams (based on Archie)" time="2026-12-15T20:22:48Z">
+        <changelog><![CDATA[v1.4.3:
+- Auto Strip Silence now passes newly recorded items directly to the processor instead of clearing/replacing the project selection.
+- Headless silence cleanup operates only on the explicit items created by the recording session.]]></changelog>
+        <source main="main" file="Strip Silence (barsmacadams).lua">https://github.com/barsmacadams/REAPER-Tools/raw/main/scripts/Strip%20Silence/Strip%20Silence.lua</source>
+        <source file="Auto Strip Silence Watcher.lua">https://github.com/barsmacadams/REAPER-Tools/raw/main/scripts/Strip%20Silence/Auto%20Strip%20Silence%20Watcher.lua</source>
+        <source main="main" file="Toggle Auto Strip Silence.lua">https://github.com/barsmacadams/REAPER-Tools/raw/main/scripts/Strip%20Silence/Toggle%20Auto%20Strip%20Silence.lua</source>
+      </version>
       <version name="1.4.2" author="barsmacadams (based on Archie)" time="2026-12-11T13:39:03Z">
         <changelog><![CDATA[v1.4.2:
 - Fixed Auto Strip Silence resolving the main script in ReaPack installs and legacy Scripts/ChatGPT paths.
