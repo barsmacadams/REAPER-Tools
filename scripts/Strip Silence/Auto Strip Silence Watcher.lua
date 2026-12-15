@@ -170,6 +170,10 @@ local function loop()
         if #new_items > 0 and not undo_block_active then
             undo_block_active = true
             reaper.Undo_BeginBlock()
+            local target_key = "__REAPER_AutoStripSilence_TargetItems"
+            local previous_targets = rawget(_G, target_key)
+            rawset(_G, target_key, new_items)
+            reaper.SetExtState(ext_section, "StripSilence_HeadlessOnce", "1", false)
             local chunk, load_err = loadfile(strip_script)
             if chunk then
                 local ok, err = pcall(chunk, new_items)
@@ -179,6 +183,8 @@ local function loop()
             else
                 reaper.ShowConsoleMsg("Auto Strip Silence error: " .. tostring(load_err) .. "\n")
             end
+            rawset(_G, target_key, previous_targets)
+            reaper.SetExtState(ext_section, "StripSilence_HeadlessOnce", "0", false)
             reaper.Undo_EndBlock("Strip Silence Auto-apply", -1)
             undo_block_active = false
         end

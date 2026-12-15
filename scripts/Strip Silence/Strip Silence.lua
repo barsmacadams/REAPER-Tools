@@ -2,9 +2,16 @@
 
 -- Переключатель GUI
 local show_gui = 1 -- 1 = показывать GUI, 0 = сразу применять без GUI
--- Auto Strip passes its target items directly, without using project selection.
+-- Auto Strip passes target items directly; legacy watchers signal through ExtState.
 local headless_items = ...
-local headless_once = type(headless_items) == "table"
+if type(headless_items) ~= "table" then
+    headless_items = rawget(_G, "__REAPER_AutoStripSilence_TargetItems")
+end
+local legacy_headless = reaper.GetExtState("ChatGPT", "StripSilence_HeadlessOnce") == "1"
+local headless_once = type(headless_items) == "table" or legacy_headless
+if headless_once then
+    reaper.SetExtState("ChatGPT", "StripSilence_HeadlessOnce", "0", false)
+end
 
 -- Встроенная библиотека функций
 local Arc = {};
@@ -789,7 +796,18 @@ end
 -- Старт
 if headless_once then
     -- Бережный пресет для авто-применения из Auto Strip (не меняет настройки ручного GUI)
-    -- Обрабатываем только переданный список, не читая и не меняя selection проекта.
+    -- Новые watcher-версии передают ссылки напрямую; для старых используем их уже выбранные цели.
+    if type(headless_items) ~= "table" then
+        headless_items = {}
+        local selected_count = reaper.CountSelectedMediaItems(0)
+        for i = 0, selected_count - 1 do
+            local item = reaper.GetSelectedMediaItem(0, i)
+            if item and reaper.ValidatePtr2(0, item, "MediaItem*") then
+                table.insert(headless_items, item)
+            end
+        end
+    end
+
     -- 1) Сначала удаляем целиком тихие/фоновые айтемы (пик < -50 dB или RMS < -56 dB)
     reaper.Undo_BeginBlock()
     remove_pure_silent_items(-50.0, -56.0, headless_items)
