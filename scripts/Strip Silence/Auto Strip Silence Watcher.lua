@@ -48,6 +48,25 @@ local function has_any_armed_track()
     return false
 end
 
+local function get_item_state(item)
+    local take = item and reaper.GetActiveTake(item)
+    if not take then return nil end
+    return {
+        take = take,
+        source = reaper.GetMediaItemTake_Source(take),
+        position = reaper.GetMediaItemInfo_Value(item, "D_POSITION"),
+        length = reaper.GetMediaItemInfo_Value(item, "D_LENGTH"),
+    }
+end
+
+local function item_state_changed(previous, current)
+    if not previous or not current then return true end
+    return previous.take ~= current.take or
+        previous.source ~= current.source or
+        math.abs(previous.position - current.position) > 0.001 or
+        math.abs(previous.length - current.length) > 0.001
+end
+
 local function snapshot_armed_items()
     last_items = {}
     local nt = reaper.CountTracks(0)
@@ -57,8 +76,8 @@ local function snapshot_armed_items()
             local ni = reaper.CountTrackMediaItems(tr)
             for i = 0, ni - 1 do
                 local item = reaper.GetTrackMediaItem(tr, i)
-                local take = item and reaper.GetActiveTake(item)
-                if take then last_items[take] = true end
+                local state = item and get_item_state(item)
+                if state then last_items[item] = state end
             end
         end
     end
@@ -158,8 +177,8 @@ local function loop()
                 local ni = reaper.CountTrackMediaItems(tr)
                 for i = 0, ni - 1 do
                     local item = reaper.GetTrackMediaItem(tr, i)
-                    local take = item and reaper.GetActiveTake(item)
-                    if take and not last_items[take] then
+                    local state = item and get_item_state(item)
+                    if state and item_state_changed(last_items[item], state) then
                         table.insert(new_items, item)
                     end
                 end
@@ -185,6 +204,7 @@ local function loop()
             end
             rawset(_G, target_key, previous_targets)
             reaper.SetExtState(ext_section, "StripSilence_HeadlessOnce", "0", false)
+            snapshot_armed_items()
             reaper.Undo_EndBlock("Strip Silence Auto-apply", -1)
             undo_block_active = false
         end
