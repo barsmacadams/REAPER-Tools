@@ -4,8 +4,8 @@
 #include <cstring>
 #include <dlfcn.h>
 
-#include "reaper_plugin.h"
 #include "../src/wave_overlay.h"
+#include "reaper_plugin.h"
 
 #ifndef _WIN32
 #undef min
@@ -160,6 +160,11 @@ int main() {
   assert(WaveOverlay_ResolveRecordStart(100.10, 10.0) == 100.10);
   assert(WaveOverlay_ResolveRecordStart(-1.0, 25.0) == 25.0);
   assert(WaveOverlay_ResolveRecordStart(-1.0, -1.0) == 0.0);
+  assert(WaveOverlay_IsTransportSeek(100.0, 101.0));
+  assert(WaveOverlay_IsTransportSeek(100.0, 99.0));
+  assert(!WaveOverlay_IsTransportSeek(100.0, 100.25));
+  assert(!WaveOverlay_IsTransportSeek(100.0, 100.2));
+  assert(!WaveOverlay_IsTransportSeek(-1.0, 100.0));
 
   void* h = dlopen("../macos/reaper_livewavescale.dylib", RTLD_NOW);
   assert(h != nullptr);

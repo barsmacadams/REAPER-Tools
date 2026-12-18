@@ -5,6 +5,7 @@
 //   - Input FX via QuickPunch_InputFX_Tap JSFX (when monitoring is ON) or hardware fallback
 //   - Sample-accurate Pearson cross-correlation seam alignment + micro-crossfade
 //   - Zero audio-thread overhead when no compatible audio tracks are armed
+//   - Mid-recording seek support: avoids reusing stale pre-roll on moved segments
 
 #define REAPERAPI_MINIMAL
 #define REAPERAPI_WANT_AddExtensionsMainMenu
@@ -135,6 +136,9 @@ static bool g_pendingFinalize = false;
 static double g_stopDetectTime = 0.0;
 static double g_playStartTime = 0.0;
 static double g_playStartPos = -1.0;
+static constexpr double kSeekThresholdSeconds = 0.25;
+// Track last known play position during recording to detect mid-recording seeks (ruler clicks)
+static double g_lastRecPlayPos = -1.0;
 
 struct TrackSnap {
   MediaTrack* track;
@@ -153,6 +157,8 @@ struct PunchSnapshot {
   double hwSrate = 48000.0;
   double maxPreSeconds = 0.0;
   double playStartPos = -1.0;
+  double recordStartPos = -1.0;
+  bool seekDuringRecord = false;
   int accumCh = 0;
   std::vector<float> accumCopy;
   std::vector<TrackSnap> tracks;
@@ -311,6 +317,13 @@ static bool processNewTake(ReaProject* proj, const TrackSnap& ts, MediaItem* ite
 
   double preSec = g_snap.maxPreSeconds;
   double itemPos = GetMediaItemInfo_Value(item, "D_POSITION");
+  // The saved pre-roll belongs only to the initial punch position. Never attach
+  // it to a new segment created after a seek: those samples are from elsewhere
+  // on the timeline and cannot be re-captured retroactively during recording.
+  if (g_snap.seekDuringRecord && g_snap.recordStartPos >= 0.0 &&
+      std::abs(itemPos - g_snap.recordStartPos) > kSeekThresholdSeconds) {
+    return false;
+  }
   if (g_snap.playStartPos >= 0.0 && itemPos >= g_snap.playStartPos) {
     double maxTimelinePre = itemPos - g_snap.playStartPos;
     if (preSec > maxTimelinePre) preSec = maxTimelinePre;
@@ -605,6 +618,7 @@ static void capturePunchSnapshot() {
   g_snap.hwWriteFrame = g_writeFrame.load(std::memory_order_acquire);
   g_snap.hwSrate = g_ringSrate.load(std::memory_order_relaxed);
   g_snap.playStartPos = g_playStartPos;
+  g_snap.recordStartPos = GetPlayPosition2();
 
   if ((g_prevPlayState & 1) != 0 && g_playStartTime > 0.0) {
     double played = time_precise() - g_playStartTime;
@@ -719,6 +733,7 @@ static void CALLBACK TimerProc(HWND, UINT, UINT_PTR, DWORD) {
     g_playAccumBuf.clear();
     g_prevPlayState = curPlayState;
     g_pendingFinalize = false;
+    g_lastRecPlayPos = -1.0;
     return;
   }
 
@@ -740,6 +755,30 @@ static void CALLBACK TimerProc(HWND, UINT, UINT_PTR, DWORD) {
   bool wasRec = (g_prevPlayState & 4) != 0;
   bool isRec = (curPlayState & 4) != 0;
 
+  // Detect mid-recording seek (ruler click during recording)
+  // When recording and playing, check if play position has jumped significantly
+  if (isRec && isPlaying) {
+    double curPlayPos = GetPlayPosition2();
+    if (curPlayPos >= 0.0 && g_lastRecPlayPos >= 0.0) {
+      double jump = std::abs(curPlayPos - g_lastRecPlayPos);
+      // The 250ms threshold is well above normal 30ms timer progression.
+      if (jump > kSeekThresholdSeconds) {
+        // Re-anchor future pre-roll after punch-out. The current snapshot stays
+        // tied to recordStartPos; only items at that initial position may use it.
+        g_playStartPos = curPlayPos;
+        g_playStartTime = now;
+        g_snap.seekDuringRecord = true;
+        g_playAccumReadFrame = g_writeFrame.load(std::memory_order_acquire);
+        g_playAccumBuf.clear();
+        // g_lastRecPlayPos will be updated below
+      }
+    }
+    g_lastRecPlayPos = curPlayPos;
+  } else {
+    // Not recording: reset the tracking
+    g_lastRecPlayPos = -1.0;
+  }
+
   if (!wasPlaying && isPlaying && !isRec) {
     g_playStartTime = now;
     double curPos = GetCursorPosition();
@@ -747,17 +786,20 @@ static void CALLBACK TimerProc(HWND, UINT, UINT_PTR, DWORD) {
     g_playStartPos = (curPos >= 0.0 && playPos >= 0.0 && std::abs(playPos - curPos) < 0.25) ? curPos : playPos;
     g_playAccumReadFrame = g_writeFrame.load(std::memory_order_acquire);
     g_playAccumBuf.clear();
+    g_lastRecPlayPos = g_playStartPos;
   } else if (wasRec && !isRec && isPlaying) {
     // Punch-out while Play continues: start a fresh pre-roll window for any next punch-in
     g_playStartTime = now;
     g_playStartPos = GetPlayPosition2();
     g_playAccumReadFrame = g_writeFrame.load(std::memory_order_acquire);
     g_playAccumBuf.clear();
+    g_lastRecPlayPos = g_playStartPos;
   } else if (isPlaying && !isRec) {
     drainRingIntoAccum(g_writeFrame.load(std::memory_order_acquire));
   } else if (!isPlaying && !isRec && !g_pendingFinalize && !g_playAccumBuf.empty()) {
     g_playAccumBuf.clear();
     g_playStartPos = -1.0;
+    g_lastRecPlayPos = -1.0;
   }
 
   if (!wasRec && isRec) {

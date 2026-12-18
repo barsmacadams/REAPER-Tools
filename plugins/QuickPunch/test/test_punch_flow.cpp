@@ -99,6 +99,9 @@ static int m_recInput = 0;
 static int m_items = 0;
 static MockSource* m_src = nullptr;
 static double m_startOffs = 0.0;
+static bool m_usePlayPosOverride = false;
+static double m_playPosOverride = -1.0;
+static double m_itemPos = 3700.0;
 static std::vector<double> m_gmem(2000000, 0.0);
 static std::string m_gmemName;
 static double m_hwBuf[48000];
@@ -177,9 +180,11 @@ static void f_RefTb(int, int) {}
 static void f_AddExtMenu() {}
 static double f_Time() { return m_time; }
 static double f_GetCursorPos() { return 3600.0; }
-static double f_GetPlayPos2() { return 3600.0 + (m_time - 10.0); }
+static double f_GetPlayPos2() {
+  return m_usePlayPosOverride ? m_playPosOverride : 3600.0 + (m_time - 10.0);
+}
 static double f_GetItemInfoVal(MediaItem*, const char* k) {
-  if (strcmp(k, "D_POSITION") == 0) return 3600.0 + 100.0; // far right so existing scenarios keep full preSec
+  if (strcmp(k, "D_POSITION") == 0) return m_itemPos;
   return 0.0;
 }
 static const char* f_GetExt(const char*, const char* key) {
@@ -270,6 +275,7 @@ static void runPunchCycle(const char* recType, const char* recPath, double playD
   m_undoLabel.clear();
   m_items = 0;
   m_startOffs = 0.0;
+  m_itemPos = 3700.0;
   m_src = new MockSource(recType, recPath, 1, 48000.0, 2.0);
 
   if (playDur > 0.0) {
@@ -290,6 +296,45 @@ static void runPunchCycle(const char* recType, const char* recPath, double playD
   g_capturedTimer(nullptr, 0, 0, 0);
   m_time += 0.25;
   g_capturedTimer(nullptr, 0, 0, 0);
+}
+
+static void runSeekDuringRecord(const char* path, double itemPos) {
+  g_sinkPath.clear();
+  g_sinkFourCC.clear();
+  g_sinkFrames = 0;
+  m_undoBegin = 0;
+  m_undoEnd = 0;
+  m_undoLabel.clear();
+  m_items = 0;
+  m_startOffs = 0.0;
+  m_itemPos = itemPos;
+  m_src = new MockSource("FLAC", path, 1, 48000.0, 2.0);
+  m_time = 2000.0;
+  m_usePlayPosOverride = true;
+  m_playPosOverride = 100.0;
+
+  // Play from 100s, then punch in at 102s with a valid two-second pre-roll.
+  m_playState = 1;
+  g_capturedTimer(nullptr, 0, 0, 0);
+  g_audioHook.OnAudioBuffer(false, 48000, 48000.0, &g_audioHook);
+  m_time += 2.0;
+  m_playPosOverride = 102.0;
+  g_capturedTimer(nullptr, 0, 0, 0);
+  m_playState = 5;
+  g_capturedTimer(nullptr, 0, 0, 0);
+
+  // A ruler jump to 105s must not attach 100-102s pre-roll to that new segment.
+  m_items = 1;
+  m_playPosOverride = 105.0;
+  m_time += 0.03;
+  g_capturedTimer(nullptr, 0, 0, 0);
+  assert(g_snap.seekDuringRecord);
+
+  m_playState = 0;
+  g_capturedTimer(nullptr, 0, 0, 0);
+  m_time += 0.20;
+  g_capturedTimer(nullptr, 0, 0, 0);
+  m_usePlayPosOverride = false;
 }
 
 int main() {
@@ -383,7 +428,21 @@ int main() {
   assert(m_undoBegin == 0 && m_undoEnd == 0);
   printf("Scenario 6 (Unsupported AIFF + no empty undo): PASSED\n");
 
-  // Scenario 7: Multi-punch in single Play (punch-out -> 2nd punch-in has NO silence pad)
+  // Scenario 7: A seek keeps pre-roll on the original segment, never on a new position.
+  m_hasInputFX = false; m_hasTap = false;
+  g_unlimitedFromPlay = true;
+  runSeekDuringRecord("/tmp/seek-original.flac", 102.0);
+  assert(g_sinkPath == "/tmp/seek-original-pre.flac");
+  assert(g_sinkFrames == 4 * 48000); // valid 2s pre-roll + 2s original
+  assert(std::abs(m_startOffs - 2.0) < 1e-6);
+  printf("Scenario 7a (Seek preserves pre-roll on original segment): PASSED\n");
+
+  runSeekDuringRecord("/tmp/seek-moved.flac", 105.0);
+  assert(g_sinkPath.empty()); // never attach old-position pre-roll to the moved segment
+  assert(m_undoBegin == 0 && m_undoEnd == 0);
+  printf("Scenario 7b (Seek does not attach stale pre-roll to moved segment): PASSED\n");
+
+  // Scenario 8: Multi-punch in single Play (punch-out -> 2nd punch-in has NO silence pad)
   g_unlimitedFromPlay = true;
   m_hasInputFX = false; m_hasTap = false;
   m_recArm = 1; m_recInput = 0;
@@ -430,9 +489,9 @@ int main() {
   assert(g_sinkPath == "/tmp/mp2-pre.flac");
   assert(std::abs(g_sinkFirstPre - 0.55) < 1e-6);
   assert(std::abs(m_startOffs - 5.0) < 1e-6);
-  printf("Scenario 7 (Multi-punch in single Play -> no silence pad): PASSED\n");
+  printf("Scenario 8 (Multi-punch in single Play -> no silence pad): PASSED\n");
 
-  // Scenario 8: Unarmed or MIDI -> hook unregistered
+  // Scenario 9: Unarmed or MIDI -> hook unregistered
   m_recArm = 0;
   m_time += 0.30;
   g_capturedTimer(nullptr, 0, 0, 0);
@@ -441,7 +500,7 @@ int main() {
   m_time += 0.30;
   g_capturedTimer(nullptr, 0, 0, 0);
   assert(g_hookRegistered == false);
-  printf("Scenario 8 (Incompatible/unarmed -> hook unregistered): PASSED\n");
+  printf("Scenario 9 (Incompatible/unarmed -> hook unregistered): PASSED\n");
 
   ReaperPluginEntry(nullptr, nullptr);
   return 0;

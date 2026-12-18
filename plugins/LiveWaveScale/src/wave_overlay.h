@@ -16,6 +16,13 @@ inline double WaveOverlay_ResolveRecordStart(double playPos, double editPos) {
   return (editPos >= 0.0) ? editPos : 0.0;
 }
 
+inline bool WaveOverlay_IsTransportSeek(double previousPos, double currentPos,
+    double threshold = 0.25) {
+  return std::isfinite(previousPos) && std::isfinite(currentPos) &&
+      previousPos >= 0.0 && currentPos >= 0.0 && threshold >= 0.0 &&
+      std::abs(currentPos - previousPos) > threshold;
+}
+
 template<typename Bin, typename MergeFn>
 void WaveOverlay_CompactOldBins(std::vector<Bin>& bins, size_t& coarseCount,
     size_t fullDetailBins, size_t compactChunk, size_t factor, MergeFn merge) {

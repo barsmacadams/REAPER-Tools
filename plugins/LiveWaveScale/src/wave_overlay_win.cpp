@@ -957,9 +957,8 @@ void WaveOverlay_Tick(int playState, double playPos, bool enabled) {
   }
 
   if (isRec) {
-    // A backward transport jump means a loop pass restarted: start cleanly.
-    if (std::isfinite(g_lastRecPlayPos) && playPos >= 0.0 &&
-        playPos < g_lastRecPlayPos - 0.25) {
+    // A ruler seek in either direction starts a new visual segment.
+    if (WaveOverlay_IsTransportSeek(g_lastRecPlayPos, playPos)) {
       g_bins.clear();
       g_coarseBinCount = 0;
       g_recStartPos = playPos;

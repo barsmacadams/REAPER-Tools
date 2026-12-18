@@ -35,13 +35,14 @@
 #define REAPERAPI_WANT_projectconfig_var_addr
 #define REAPERAPI_WANT_projectconfig_var_getoffs
 
-#define REAPERAPI_IMPLEMENT
-#include "reaper_plugin_functions.h"
-#include "wave_overlay.h"
-
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+
+#include "wave_overlay.h"
+
+#define REAPERAPI_IMPLEMENT
+#include "reaper_plugin_functions.h"
 
 #ifndef _WIN32
 #include "swell/swell.h"

@@ -27,6 +27,7 @@ Current packages:\line
 Brings Pro Tools QuickPunch behavior to REAPER:\line
 - Buffers audio from the moment Play starts (never before Play).\line
 - Drag the left edge of a recorded item left to recover missed audio.\line
+- Mid-recording seek (ruler click): LiveWaveScale re-anchors its live display in either direction; QuickPunch never attaches old-position pre-roll to a moved segment.\line
 - Supports both WAV and FLAC (24-bit).\line
 - Sample-accurate cross-correlation seam alignment.\line
 - Zero CPU overhead when no compatible audio tracks are armed.\line
@@ -40,6 +41,16 @@ To include Input FX in the pre-record buffer, enable Input Monitoring on the tra
 }]]></description>
         <link rel="website">https://github.com/barsmacadams/REAPER-Tools/blob/main/plugins/QuickPunch/README.md</link>
       </metadata>
+      <version name="1.5" author="barsmacadams" time="2026-12-18T13:35:00Z">
+        <changelog><![CDATA[v1.5:
+- Mid-recording seek support: LiveWaveScale starts a fresh visual segment after a transport jump in either direction.
+- QuickPunch keeps pre-roll attached only to the initial punch segment; it does not reuse samples captured at an earlier timeline position for a new segment after a seek.
+- A seek > 0.25s updates QuickPunch's anchor for the next punch-in after punch-out.
+- macOS Universal (arm64 + x86_64) and Windows x64 (statically linked MinGW) builds updated.]]></changelog>
+        <source platform="darwin" file="reaper_quickpunch.dylib">https://github.com/barsmacadams/REAPER-Tools/raw/main/plugins/QuickPunch/macos/reaper_quickpunch.dylib</source>
+        <source platform="win64" file="reaper_quickpunch-x64.dll">https://github.com/barsmacadams/REAPER-Tools/raw/main/plugins/QuickPunch/windows/reaper_quickpunch-x64.dll</source>
+        <source type="script" file="QuickPunch/QuickPunch Settings.lua">https://github.com/barsmacadams/REAPER-Tools/raw/main/plugins/QuickPunch/scripts/QuickPunch%20Settings.lua</source>
+      </version>
       <version name="1.4" author="barsmacadams" time="2026-12-11T02:01:58Z">
         <changelog><![CDATA[v1.4:
 - New ReaImGui Settings window: unlimited/fixed pre-record length and two storage modes (the companion script is installed by ReaPack).
@@ -64,6 +75,13 @@ Completely independent from REAPER QuickPunch (install either or both without co
 }]]></description>
         <link rel="website">https://github.com/barsmacadams/REAPER-Tools/blob/main/plugins/LiveWaveScale/README.md</link>
       </metadata>
+      <version name="1.5" author="barsmacadams" time="2026-12-18T13:35:00Z">
+        <changelog><![CDATA[v1.5:
+- Mid-recording seek (ruler click): resets the live waveform segment after a transport jump in either direction.
+- Re-anchors the overlay to the new play position instead of showing a stale or inverted waveform.]]></changelog>
+        <source platform="darwin" file="reaper_livewavescale.dylib">https://github.com/barsmacadams/REAPER-Tools/raw/main/plugins/LiveWaveScale/macos/reaper_livewavescale.dylib</source>
+        <source platform="win64" file="reaper_livewavescale-x64.dll">https://github.com/barsmacadams/REAPER-Tools/raw/main/plugins/LiveWaveScale/windows/reaper_livewavescale-x64.dll</source>
+      </version>
       <version name="1.4" author="barsmacadams" time="2026-12-11T02:01:58Z">
         <changelog><![CDATA[v1.4:
 - Faster post-record correlation (three checks at about +0.20/+0.25/+0.30 s) without skipping timer ticks while settlement is active.
