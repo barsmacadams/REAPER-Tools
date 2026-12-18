@@ -1,0 +1,41 @@
+name: Publish v1.5 binaries
+
+on:
+  push:
+    tags:
+      - "v1.5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Package macOS and Windows binaries
+        run: |
+          set -eu
+          mkdir -p dist
+          zip -j dist/reaper_quickpunch-macos-universal.zip plugins/QuickPunch/macos/reaper_quickpunch.dylib
+          zip -j dist/reaper_quickpunch-windows-x64.zip plugins/QuickPunch/windows/reaper_quickpunch-x64.dll
+          zip -j dist/reaper_livewavescale-macos-universal.zip plugins/LiveWaveScale/macos/reaper_livewavescale.dylib
+          zip -j dist/reaper_livewavescale-windows-x64.zip plugins/LiveWaveScale/windows/reaper_livewavescale-x64.dll
+          sha256sum dist/*.zip
+
+      - name: Create or update GitHub Release v1.5
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          if gh release view v1.5 >/dev/null 2>&1; then
+            gh release upload v1.5 dist/*.zip --clobber
+          else
+            gh release create v1.5 dist/*.zip \
+              --title "REAPER Tools v1.5" \
+              --notes-file .github/release-notes-v1.5.md \
+              --target "$GITHUB_SHA"
+          fi
